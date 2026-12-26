@@ -1,0 +1,580 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Primitives & Validation Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(slug) {
+      return slug is string &&
+        slug.size() >= 2 &&
+        slug.size() <= 60 &&
+        slug.matches('^[a-z0-9-]+$');
+    }
+
+    function isValidRole(role) {
+      return role in ['Owner', 'Admin', 'Manager', 'Member'];
+    }
+
+    function isValidMemberStatus(status) {
+      return status in ['Active', 'Pending', 'Suspended'];
+    }
+
+    function isValidInviteEmailStatus(status) {
+      return status in ['sent', 'not_configured', 'failed'];
+    }
+
+    function isValidInviteStatus(status) {
+      return status in ['Pending', 'Accepted', 'Revoked'];
+    }
+
+    function isValidPlan(plan) {
+      return plan in ['Starter', 'Business', 'Enterprise'];
+    }
+
+    function isValidCategory(category) {
+      return category in ['Contract', 'Invoice', 'Compliance', 'Vendor', 'Asset'];
+    }
+
+    function isValidCurrency(currency) {
+      return currency in ['USD', 'EUR', 'GBP', 'SGD'];
+    }
+
+    function isValidRecordStatus(status) {
+      return status in ['Active', 'In Review', 'Draft', 'Archived'];
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function memberPath(tenantId, uid) {
+      return /databases/$(database)/documents/workspaces/$(tenantId)/members/$(uid);
+    }
+
+    function workspacePath(tenantId) {
+      return /databases/$(database)/documents/workspaces/$(tenantId);
+    }
+
+    function invitationPath(inviteId) {
+      return /databases/$(database)/documents/invitations/$(inviteId);
+    }
+
+    function isActiveMember(tenantId) {
+      return isSignedIn() &&
+        exists(memberPath(tenantId, request.auth.uid)) &&
+        get(memberPath(tenantId, request.auth.uid)).data.status == 'Active';
+    }
+
+    function getMemberRole(tenantId) {
+      return get(memberPath(tenantId, request.auth.uid)).data.role;
+    }
+
+    function isTenantAdmin(tenantId) {
+      return isActiveMember(tenantId) &&
+        (getMemberRole(tenantId) in ['Owner', 'Admin']);
+    }
+
+    function isTenantOwner(tenantId) {
+      return isActiveMember(tenantId) && getMemberRole(tenantId) == 'Owner';
+    }
+
+    function isVerifiedInviteeEmail(email) {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email.lower() == email;
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Schema Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'email', 'title', 'phone', 'timezone',
+          'tenantId', 'role', 'emailDigest', 'securityAlerts',
+          'recordApprovals', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'title', 'phone', 'timezone',
+          'tenantId', 'role', 'emailDigest', 'securityAlerts',
+          'recordApprovals', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        isBoundedString(data.fullName, 2, 120) &&
+        isBoundedString(data.email, 3, 160) &&
+        isBoundedString(data.title, 0, 120) &&
+        isBoundedString(data.phone, 0, 40) &&
+        isBoundedString(data.timezone, 0, 80) &&
+        isValidId(data.tenantId) &&
+        isValidRole(data.role) &&
+        data.emailDigest is bool &&
+        data.securityAlerts is bool &&
+        data.recordApprovals is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserMembership(data, tenantId) {
+      return data.keys().hasAll([
+          'tenantId', 'workspaceName', 'slug', 'role', 'joinedAt', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'tenantId', 'workspaceName', 'slug', 'role', 'joinedAt', 'createdAt'
+        ]) &&
+        isValidId(data.tenantId) &&
+        data.tenantId == tenantId &&
+        isBoundedString(data.workspaceName, 2, 120) &&
+        isValidSlug(data.slug) &&
+        isValidRole(data.role) &&
+        isBoundedString(data.joinedAt, 4, 30) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWorkspace(data, tenantId) {
+      return data.keys().hasAll([
+          'id', 'name', 'slug', 'industry', 'teamSize', 'region',
+          'plan', 'description', 'primaryDomain', 'ownerUid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'slug', 'industry', 'teamSize', 'region',
+          'plan', 'description', 'primaryDomain', 'ownerUid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == tenantId &&
+        isBoundedString(data.name, 2, 120) &&
+        isValidSlug(data.slug) &&
+        isBoundedString(data.industry, 1, 80) &&
+        isBoundedString(data.teamSize, 1, 40) &&
+        isBoundedString(data.region, 1, 60) &&
+        isValidPlan(data.plan) &&
+        isBoundedString(data.description, 0, 500) &&
+        isBoundedString(data.primaryDomain, 1, 120) &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, tenantId, memberId) {
+      return data.keys().hasAll([
+          'id', 'tenantId', 'uid', 'fullName', 'email', 'title',
+          'department', 'role', 'status', 'lastActive', 'joinedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'uid', 'fullName', 'email', 'title',
+          'department', 'role', 'status', 'lastActive', 'joinedAt',
+          'inviteId', 'inviteEmailStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == memberId &&
+        isValidId(data.tenantId) &&
+        data.tenantId == tenantId &&
+        isBoundedString(data.uid, 0, 128) &&
+        isBoundedString(data.fullName, 2, 120) &&
+        isBoundedString(data.email, 3, 160) &&
+        isBoundedString(data.title, 0, 120) &&
+        isBoundedString(data.department, 0, 80) &&
+        isValidRole(data.role) &&
+        isValidMemberStatus(data.status) &&
+        isBoundedString(data.lastActive, 0, 60) &&
+        isBoundedString(data.joinedAt, 4, 30) &&
+        (!('inviteId' in data) || isValidId(data.inviteId)) &&
+        (!('inviteEmailStatus' in data) || isValidInviteEmailStatus(data.inviteEmailStatus)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInvitation(data, inviteId) {
+      return data.keys().hasAll([
+          'inviteId', 'tenantId', 'workspaceName', 'workspaceSlug', 'memberId',
+          'fullName', 'email', 'title', 'department', 'role', 'status',
+          'invitedByUid', 'invitedByName', 'emailStatus', 'expiresAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'inviteId', 'tenantId', 'workspaceName', 'workspaceSlug', 'memberId',
+          'fullName', 'email', 'title', 'department', 'role', 'status',
+          'invitedByUid', 'invitedByName', 'acceptedByUid', 'emailStatus',
+          'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.inviteId) &&
+        data.inviteId == inviteId &&
+        data.inviteId.size() >= 16 &&
+        isValidId(data.tenantId) &&
+        isBoundedString(data.workspaceName, 2, 120) &&
+        isValidSlug(data.workspaceSlug) &&
+        isValidId(data.memberId) &&
+        isBoundedString(data.fullName, 2, 120) &&
+        isBoundedString(data.email, 3, 160) &&
+        isBoundedString(data.title, 0, 120) &&
+        isBoundedString(data.department, 0, 80) &&
+        isValidRole(data.role) &&
+        isValidInviteStatus(data.status) &&
+        isValidId(data.invitedByUid) &&
+        isBoundedString(data.invitedByName, 1, 120) &&
+        (!('acceptedByUid' in data) || isValidId(data.acceptedByUid)) &&
+        isValidInviteEmailStatus(data.emailStatus) &&
+        data.expiresAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRecord(data, tenantId, recordId) {
+      return data.keys().hasAll([
+          'id', 'tenantId', 'code', 'title', 'category', 'ownerUid',
+          'ownerName', 'ownerEmail', 'amount', 'currency', 'status',
+          'dueDate', 'summary', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'code', 'title', 'category', 'ownerUid',
+          'ownerName', 'ownerEmail', 'amount', 'currency', 'status',
+          'dueDate', 'summary', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == recordId &&
+        isValidId(data.tenantId) &&
+        data.tenantId == tenantId &&
+        isBoundedString(data.code, 3, 30) &&
+        isBoundedString(data.title, 3, 180) &&
+        isValidCategory(data.category) &&
+        isValidId(data.ownerUid) &&
+        isBoundedString(data.ownerName, 1, 120) &&
+        isBoundedString(data.ownerEmail, 3, 160) &&
+        (data.amount is int || data.amount is float) &&
+        data.amount >= 0 &&
+        data.amount <= 1000000000 &&
+        isValidCurrency(data.currency) &&
+        isValidRecordStatus(data.status) &&
+        isBoundedString(data.dueDate, 4, 30) &&
+        isBoundedString(data.summary, 0, 2000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data, tenantId, eventId) {
+      return data.keys().hasAll([
+          'id', 'tenantId', 'actorUid', 'actor', 'action', 'target', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'actorUid', 'actor', 'action', 'target', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == eventId &&
+        isValidId(data.tenantId) &&
+        data.tenantId == tenantId &&
+        isValidId(data.actorUid) &&
+        data.actorUid == request.auth.uid &&
+        isBoundedString(data.actor, 1, 120) &&
+        isBoundedString(data.action, 1, 160) &&
+        isBoundedString(data.target, 1, 240) &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // /invitations/{inviteId} — Unguessable Secure Invitation Tokens
+    // -------------------------------------------------------------------------
+    match /invitations/{inviteId} {
+      // Prevent enumeration/scraping of invitations
+      allow list: if false;
+
+      allow get: if isValidId(inviteId) &&
+        inviteId.size() >= 16 &&
+        isSignedIn() &&
+        (
+          isTenantAdmin(existing().tenantId) ||
+          isVerifiedInviteeEmail(existing().email)
+        );
+
+      allow create: if isValidId(inviteId) &&
+        inviteId.size() >= 16 &&
+        isValidInvitation(incoming(), inviteId) &&
+        isTenantAdmin(incoming().tenantId) &&
+        incoming().invitedByUid == request.auth.uid &&
+        incoming().status == 'Pending' &&
+        incoming().expiresAt > request.time &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role != 'Owner' || isTenantOwner(incoming().tenantId));
+
+      allow update: if isValidId(inviteId) &&
+        inviteId.size() >= 16 &&
+        isValidInvitation(incoming(), inviteId) &&
+        incoming().inviteId == existing().inviteId &&
+        incoming().tenantId == existing().tenantId &&
+        incoming().memberId == existing().memberId &&
+        incoming().email == existing().email &&
+        incoming().role == existing().role &&
+        incoming().department == existing().department &&
+        incoming().invitedByUid == existing().invitedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Admin updating email delivery status or revoking invitation
+          (
+            isTenantAdmin(existing().tenantId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['emailStatus', 'status', 'updatedAt'])
+          ) ||
+          // Verified invitee accepting a valid, unexpired pending invitation
+          (
+            existing().status == 'Pending' &&
+            existing().expiresAt > request.time &&
+            isVerifiedInviteeEmail(existing().email) &&
+            incoming().status == 'Accepted' &&
+            incoming().acceptedByUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedByUid', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(inviteId) && isTenantAdmin(existing().tenantId);
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} — Private User Profiles (PII Isolated to Owner Only)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        getAfter(memberPath(incoming().tenantId, request.auth.uid)).data.role == incoming().role &&
+        getAfter(memberPath(incoming().tenantId, request.auth.uid)).data.status == 'Active';
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'email', 'title', 'phone', 'timezone',
+              'emailDigest', 'securityAlerts', 'recordApprovals', 'updatedAt'
+            ]) &&
+            incoming().tenantId == existing().tenantId &&
+            incoming().role == existing().role
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'tenantId', 'role', 'updatedAt'
+            ]) &&
+            getAfter(memberPath(incoming().tenantId, request.auth.uid)).data.role == incoming().role &&
+            getAfter(memberPath(incoming().tenantId, request.auth.uid)).data.status == 'Active'
+          )
+        );
+
+      allow delete: if false;
+
+      match /memberships/{tenantId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(tenantId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(tenantId) &&
+          request.auth.uid == userId &&
+          isValidUserMembership(incoming(), tenantId) &&
+          incoming().createdAt == request.time &&
+          getAfter(memberPath(tenantId, request.auth.uid)).data.role == incoming().role &&
+          getAfter(memberPath(tenantId, request.auth.uid)).data.status == 'Active';
+
+        allow update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(tenantId) &&
+          request.auth.uid == userId &&
+          isValidUserMembership(incoming(), tenantId) &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['workspaceName', 'slug']);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(tenantId) && request.auth.uid == userId;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // /workspaces/{tenantId} — Isolated Company Workspaces
+    // -------------------------------------------------------------------------
+    match /workspaces/{tenantId} {
+      allow get: if isValidId(tenantId) && isActiveMember(tenantId);
+
+      allow create: if isSignedIn() &&
+        isValidId(tenantId) &&
+        isValidWorkspace(incoming(), tenantId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        getAfter(memberPath(tenantId, request.auth.uid)).data.role == 'Owner' &&
+        getAfter(memberPath(tenantId, request.auth.uid)).data.status == 'Active';
+
+      allow update: if isValidId(tenantId) &&
+        isValidWorkspace(incoming(), tenantId) &&
+        isTenantAdmin(tenantId) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'slug', 'industry', 'teamSize', 'region',
+          'description', 'primaryDomain', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      match /members/{memberId} {
+        allow get: if isValidId(tenantId) && isValidId(memberId) && isActiveMember(tenantId);
+        allow list: if isValidId(tenantId) && isActiveMember(tenantId) && resource.data.tenantId == tenantId;
+
+        allow create: if isSignedIn() &&
+          isValidId(tenantId) &&
+          isValidId(memberId) &&
+          isValidMember(incoming(), tenantId, memberId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            // Bootstrap owner creating their own membership during workspace creation
+            (
+              memberId == request.auth.uid &&
+              incoming().uid == request.auth.uid &&
+              incoming().role == 'Owner' &&
+              incoming().status == 'Active' &&
+              !exists(workspacePath(tenantId)) &&
+              getAfter(workspacePath(tenantId)).data.ownerUid == request.auth.uid
+            ) ||
+            // Verified invitee accepting a valid pending invitation token
+            (
+              memberId == request.auth.uid &&
+              incoming().uid == request.auth.uid &&
+              incoming().status == 'Active' &&
+              ('inviteId' in incoming()) &&
+              exists(invitationPath(incoming().inviteId)) &&
+              get(invitationPath(incoming().inviteId)).data.status == 'Pending' &&
+              get(invitationPath(incoming().inviteId)).data.tenantId == tenantId &&
+              get(invitationPath(incoming().inviteId)).data.role == incoming().role &&
+              get(invitationPath(incoming().inviteId)).data.department == incoming().department &&
+              get(invitationPath(incoming().inviteId)).data.expiresAt > request.time &&
+              isVerifiedInviteeEmail(get(invitationPath(incoming().inviteId)).data.email) &&
+              getAfter(invitationPath(incoming().inviteId)).data.status == 'Accepted'
+            ) ||
+            // Existing Owner/Admin inviting a member to this workspace
+            (
+              isTenantAdmin(tenantId) &&
+              (incoming().role != 'Owner' || isTenantOwner(tenantId))
+            )
+          );
+
+        allow update: if isValidId(tenantId) &&
+          isValidId(memberId) &&
+          isValidMember(incoming(), tenantId, memberId) &&
+          isTenantAdmin(tenantId) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (existing().role != 'Owner' || isTenantOwner(tenantId)) &&
+          (incoming().role != 'Owner' || isTenantOwner(tenantId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'title', 'department', 'role', 'status',
+            'lastActive', 'inviteEmailStatus', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(tenantId) &&
+          isValidId(memberId) &&
+          isTenantAdmin(tenantId) &&
+          existing().role != 'Owner';
+      }
+
+      match /records/{recordId} {
+        allow get: if isValidId(tenantId) && isValidId(recordId) && isActiveMember(tenantId);
+        allow list: if isValidId(tenantId) && isActiveMember(tenantId) && resource.data.tenantId == tenantId;
+
+        allow create: if isValidId(tenantId) &&
+          isValidId(recordId) &&
+          isValidRecord(incoming(), tenantId, recordId) &&
+          isActiveMember(tenantId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(tenantId) &&
+          isValidId(recordId) &&
+          isValidRecord(incoming(), tenantId, recordId) &&
+          isActiveMember(tenantId) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().code == existing().code &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (existing().status != 'Archived' || isTenantAdmin(tenantId)) &&
+          (
+            (
+              (isTenantAdmin(tenantId) || getMemberRole(tenantId) == 'Manager' || existing().ownerUid == request.auth.uid) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'category', 'amount', 'currency', 'status',
+                'dueDate', 'summary', 'updatedAt'
+              ])
+            ) ||
+            (
+              existing().status == 'Draft' &&
+              incoming().status == 'In Review' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(tenantId) &&
+          isValidId(recordId) &&
+          (isTenantAdmin(tenantId) || existing().ownerUid == request.auth.uid);
+      }
+
+      match /activity/{eventId} {
+        allow get: if isValidId(tenantId) && isValidId(eventId) && isActiveMember(tenantId);
+        allow list: if isValidId(tenantId) && isActiveMember(tenantId) && resource.data.tenantId == tenantId;
+
+        allow create: if isValidId(tenantId) &&
+          isValidId(eventId) &&
+          isValidActivity(incoming(), tenantId, eventId) &&
+          incoming().createdAt == request.time &&
+          (
+            isActiveMember(tenantId) ||
+            getAfter(memberPath(tenantId, request.auth.uid)).data.status == 'Active'
+          );
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "TenantOS",
+  "description": "Multi-tenant B2B SaaS platform where companies register and manage independent workspaces, teams, and operational records.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

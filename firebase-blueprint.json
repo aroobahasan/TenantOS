@@ -1,0 +1,251 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile storing active tenantId, role, and personal preferences (never passwords).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "title": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "timezone": { "type": "string", "maxLength": 80 },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["Owner", "Admin", "Manager", "Member"] },
+        "emailDigest": { "type": "boolean" },
+        "securityAlerts": { "type": "boolean" },
+        "recordApprovals": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "fullName",
+        "email",
+        "title",
+        "phone",
+        "timezone",
+        "tenantId",
+        "role",
+        "emailDigest",
+        "securityAlerts",
+        "recordApprovals",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "Index document linking a user to each company workspace they belong to.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 60, "pattern": "^[a-z0-9-]+$" },
+        "role": { "type": "string", "enum": ["Owner", "Admin", "Manager", "Member"] },
+        "joinedAt": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "workspaceName", "slug", "role", "joinedAt", "createdAt"]
+    },
+    "TenantWorkspace": {
+      "title": "TenantWorkspace",
+      "description": "Isolated company workspace root document.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 60, "pattern": "^[a-z0-9-]+$" },
+        "industry": { "type": "string", "maxLength": 80 },
+        "teamSize": { "type": "string", "maxLength": 40 },
+        "region": { "type": "string", "maxLength": 60 },
+        "plan": { "type": "string", "enum": ["Starter", "Business", "Enterprise"] },
+        "description": { "type": "string", "maxLength": 500 },
+        "primaryDomain": { "type": "string", "maxLength": 120 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "slug",
+        "industry",
+        "teamSize",
+        "region",
+        "plan",
+        "description",
+        "primaryDomain",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Tenant-scoped member entry serving as RBAC source of truth.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "title": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["Owner", "Admin", "Manager", "Member"] },
+        "status": { "type": "string", "enum": ["Active", "Pending", "Suspended"] },
+        "lastActive": { "type": "string", "maxLength": 60 },
+        "joinedAt": { "type": "string", "maxLength": 30 },
+        "inviteId": { "type": "string", "maxLength": 128 },
+        "inviteEmailStatus": { "type": "string", "enum": ["sent", "not_configured", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "tenantId",
+        "uid",
+        "fullName",
+        "email",
+        "title",
+        "department",
+        "role",
+        "status",
+        "lastActive",
+        "joinedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceInvitation": {
+      "title": "WorkspaceInvitation",
+      "description": "Cryptographically random invitation token record bound strictly to a tenantId, email, role, and department.",
+      "type": "object",
+      "properties": {
+        "inviteId": { "type": "string", "minLength": 16, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "workspaceSlug": { "type": "string", "minLength": 2, "maxLength": 60, "pattern": "^[a-z0-9-]+$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "title": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["Owner", "Admin", "Manager", "Member"] },
+        "status": { "type": "string", "enum": ["Pending", "Accepted", "Revoked"] },
+        "invitedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invitedByName": { "type": "string", "maxLength": 120 },
+        "acceptedByUid": { "type": "string", "maxLength": 128 },
+        "emailStatus": { "type": "string", "enum": ["sent", "not_configured", "failed"] },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "inviteId",
+        "tenantId",
+        "workspaceName",
+        "workspaceSlug",
+        "memberId",
+        "fullName",
+        "email",
+        "title",
+        "department",
+        "role",
+        "status",
+        "invitedByUid",
+        "invitedByName",
+        "emailStatus",
+        "expiresAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TenantRecord": {
+      "title": "TenantRecord",
+      "description": "Operational business record scoped inside a company workspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "category": { "type": "string", "enum": ["Contract", "Invoice", "Compliance", "Vendor", "Asset"] },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "GBP", "SGD"] },
+        "status": { "type": "string", "enum": ["Active", "In Review", "Draft", "Archived"] },
+        "dueDate": { "type": "string", "maxLength": 30 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "tenantId",
+        "code",
+        "title",
+        "category",
+        "ownerUid",
+        "ownerName",
+        "ownerEmail",
+        "amount",
+        "currency",
+        "status",
+        "dueDate",
+        "summary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityItem": {
+      "title": "ActivityItem",
+      "description": "Immutable workspace audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actor": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "maxLength": 160 },
+        "target": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "actorUid", "actor", "action", "target", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles storing active tenantId, role, and preferences."
+    },
+    "/users/{userId}/memberships/{tenantId}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "User-scoped index of workspaces this user belongs to."
+    },
+    "/workspaces/{tenantId}": {
+      "schema": { "$ref": "#/entities/TenantWorkspace" },
+      "description": "Company workspace root documents."
+    },
+    "/workspaces/{tenantId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Tenant member directory and RBAC role assignments."
+    },
+    "/workspaces/{tenantId}/records/{recordId}": {
+      "schema": { "$ref": "#/entities/TenantRecord" },
+      "description": "Company-scoped operational records."
+    },
+    "/workspaces/{tenantId}/activity/{eventId}": {
+      "schema": { "$ref": "#/entities/ActivityItem" },
+      "description": "Append-only workspace activity audit trail."
+    },
+    "/invitations/{inviteId}": {
+      "schema": { "$ref": "#/entities/WorkspaceInvitation" },
+      "description": "Unguessable invitation tokens bound to a tenantId, email, role, and department."
+    }
+  }
+}
